@@ -1,0 +1,76 @@
+# ══════════════════════════════════════════════════════════════════
+# EchoBrief — Docker Compose
+# Full stack: Frontend (nginx), Backend (FastAPI), PostgreSQL, Redis
+# ══════════════════════════════════════════════════════════════════
+
+version: "3.9"
+
+services:
+  # ─── PostgreSQL Database ────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: echobrief-db
+    environment:
+      POSTGRES_USER: echobrief
+      POSTGRES_PASSWORD: echobrief_password
+      POSTGRES_DB: echobrief
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U echobrief"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis Cache (Optional) ────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: echobrief-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Backend (FastAPI) ──────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+    container_name: echobrief-backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://echobrief:echobrief_password@postgres:5432/echobrief
+      SECRET_KEY: ${SECRET_KEY:-echobrief-docker-secret-key-change-me}
+      USE_MOCK_AI: "true"
+      USE_MOCK_TRANSCRIPTION: "true"
+      USE_MOCK_INTEGRATIONS: "true"
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:80"]'
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads_data:/app/uploads
+
+  # ─── Frontend (React + Nginx) ──────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend.Dockerfile
+    container_name: echobrief-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  uploads_data:
